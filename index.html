@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pendientes</title>
+<meta name="theme-color" content="#1b0f52">
+<link rel="icon" href="icono.svg" type="image/svg+xml">
+<style>
+:root{ --sky1:#1b0f52; --sky2:#3f2bb0; --ink:#2a2140; --soft:#6b6085; --paper:#fff8ec; --line:#eadfcb; --go:#ffc93c; }
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{
+  margin:0; min-height:100dvh; color:#fff;
+  padding:max(28px,env(safe-area-inset-top)) 16px calc(96px + env(safe-area-inset-bottom));
+  font:600 17px/1.4 "Nunito",system-ui,sans-serif;
+  background:var(--sky1) linear-gradient(var(--sky2),var(--sky1) 420px) no-repeat;
+}
+main{max-width:560px; margin:auto}
+header{display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:16px}
+h1{margin:0; font-size:32px; font-weight:800}
+button,input{font:inherit; color:inherit}
+button{border:0; background:none; cursor:pointer; min-height:44px; touch-action:manipulation}
+:focus-visible{outline:3px solid var(--go); outline-offset:2px}
+#nueva{display:flex; gap:8px; margin-bottom:12px}
+#texto{flex:1; min-width:0; height:52px; padding:0 16px; border:0; border-radius:14px; background:var(--paper); color:var(--ink)}
+#texto::placeholder{color:var(--soft); opacity:1}
+#nueva button{padding:0 20px; border-radius:14px; background:var(--go); color:var(--ink); font-weight:800}
+#filtros{display:flex; gap:4px; margin-bottom:12px}
+#filtros button{padding:0 14px; border-radius:12px}
+#filtros [aria-pressed=true]{background:#ffffff2e}
+ul{list-style:none; margin:0; padding:0; border-radius:16px; background:var(--paper); color:var(--ink); overflow:hidden}
+li{display:flex; align-items:center; padding:4px}
+li+li{border-top:1px solid var(--line)}
+li :focus-visible{outline-color:var(--sky2); outline-offset:-3px}
+.check{display:grid; place-items:center; width:44px; height:44px; flex:none; cursor:pointer}
+.check input{width:22px; height:22px; margin:0; accent-color:var(--sky2); cursor:pointer}
+.tarea{flex:1; min-width:0; padding:8px 4px; text-align:left; overflow-wrap:anywhere; border-radius:8px}
+.hecha .tarea{color:var(--soft); text-decoration:line-through}
+input.tarea{border:0; background:#fff; height:44px}
+.borrar{width:44px; flex:none; font-size:24px; line-height:1; color:var(--soft); border-radius:10px}
+.borrar:hover{color:#b3261e}
+#vacio{margin:0; padding:36px 20px; text-align:center; border-radius:16px; background:#ffffff1a}
+#limpiar{margin-top:8px; padding:0 8px; text-decoration:underline; text-underline-offset:3px}
+#error{margin:0 0 12px; padding:12px 16px; border-radius:12px; background:#ffd9d6; color:#6b1410}
+#aviso{
+  position:fixed; left:50%; bottom:calc(20px + env(safe-area-inset-bottom)); transform:translateX(-50%);
+  display:flex; align-items:center; gap:12px; width:max-content; max-width:calc(100% - 32px);
+  padding:4px 8px 4px 18px; border-radius:14px; background:#0e0730; box-shadow:0 6px 24px #0006;
+}
+#aviso button{padding:0 10px; color:var(--go); font-weight:800}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Pendientes</h1><span id="cuenta" aria-live="polite"></span></header>
+  <form id="nueva">
+    <input id="texto" aria-label="Nueva tarea" placeholder="¿Qué hay que hacer?" maxlength="200" autocomplete="off" enterkeyhint="done">
+    <button>Agregar</button>
+  </form>
+  <p id="error" role="alert" hidden>No se pudo guardar en este navegador. Los cambios se perderán al cerrar la página.</p>
+  <div id="filtros" role="group" aria-label="Mostrar">
+    <button data-filtro="todas">Todas</button>
+    <button data-filtro="pendientes">Pendientes</button>
+    <button data-filtro="hechas">Hechas</button>
+  </div>
+  <ul id="lista" aria-label="Tareas"></ul>
+  <p id="vacio"></p>
+  <button id="limpiar">Borrar las hechas</button>
+</main>
+<div id="aviso" role="status" hidden><span></span><button>Deshacer</button></div>
+
+<script>
+const CLAVE = 'pendientes';
+const $ = s => document.querySelector(s);
+const VACIO = {
+  todas: 'No hay nada pendiente. Escribe tu primera tarea arriba.',
+  pendientes: 'Todo listo. No queda nada pendiente.',
+  hechas: 'Todavía no has completado ninguna tarea.',
+};
+let tareas = leer(), filtro = 'todas', reloj;
+
+function leer() {
+  try {
+    const d = JSON.parse(localStorage.getItem(CLAVE));
+    return Array.isArray(d) ? d.filter(t => t && t.id && typeof t.texto === 'string') : [];
+  } catch (e) { return []; }
+}
+function guardar() {
+  try { localStorage.setItem(CLAVE, JSON.stringify(tareas)); $('#error').hidden = true; }
+  catch (e) { $('#error').hidden = false; }
+  pintar();
+}
+function crear(tag, props, ...hijos) {
+  const el = Object.assign(document.createElement(tag), props);
+  el.append(...hijos);
+  return el;
+}
+
+function pintar() {
+  const visibles = tareas.filter(t => filtro === 'todas' || t.hecha === (filtro === 'hechas'));
+  $('#lista').replaceChildren(...visibles.map(fila));
+  $('#lista').hidden = !visibles.length;
+  $('#vacio').hidden = !!visibles.length;
+  $('#vacio').textContent = tareas.length ? VACIO[filtro] : VACIO.todas;
+  const n = tareas.filter(t => !t.hecha).length;
+  $('#cuenta').textContent = n === 1 ? '1 pendiente' : n + ' pendientes';
+  $('#limpiar').hidden = n === tareas.length;
+  document.querySelectorAll('[data-filtro]').forEach(b => b.setAttribute('aria-pressed', b.dataset.filtro === filtro));
+}
+function fila(t) {
+  const check = crear('input', { type: 'checkbox', checked: t.hecha, ariaLabel: 'Hecha: ' + t.texto });
+  check.onchange = () => { t.hecha = check.checked; guardar(); enfocar(t.id, 'input'); };
+  const texto = crear('button', { className: 'tarea', title: 'Toca para editar', textContent: t.texto });
+  texto.onclick = () => editar(t, texto);
+  const borrar = crear('button', { className: 'borrar', ariaLabel: 'Borrar: ' + t.texto, textContent: '×' });
+  borrar.onclick = () => { quitar(x => x.id === t.id, 'Tarea borrada'); $('#texto').focus({ preventScroll: true }); };
+  const li = crear('li', { className: t.hecha ? 'hecha' : '' }, crear('label', { className: 'check' }, check), texto, borrar);
+  li.dataset.id = t.id;
+  return li;
+}
+// Al repintar se pierde el foco: lo devolvemos a la misma tarea para quien usa teclado.
+function enfocar(id, sel) {
+  const el = document.querySelector(`li[data-id="${id}"] ${sel}`);
+  if (el) el.focus();
+}
+function editar(t, boton) {
+  const campo = crear('input', { className: 'tarea', value: t.texto, maxLength: 200, ariaLabel: 'Editar tarea' });
+  let listo = false;
+  const terminar = (guardarlo, teclado) => {
+    if (listo) return;
+    listo = true;
+    const nuevo = campo.value.trim();
+    if (guardarlo && nuevo && nuevo !== t.texto) {
+      t.texto = nuevo;
+      // Solo se cambia esta fila: repintar todo aquí anularía el toque que quitó el foco.
+      try { localStorage.setItem(CLAVE, JSON.stringify(tareas)); } catch (e) { $('#error').hidden = false; }
+    }
+    const nueva = fila(t);
+    const li = campo.closest('li');
+    if (li) { campo.replaceWith(nueva.children[1]); li.querySelector('.check input').ariaLabel = 'Hecha: ' + t.texto; li.querySelector('.borrar').ariaLabel = 'Borrar: ' + t.texto; }
+    if (teclado) enfocar(t.id, '.tarea');
+  };
+  campo.onblur = () => terminar(true);
+  campo.onkeydown = e => {
+    if (e.isComposing) return;
+    if (e.key === 'Enter') terminar(true, true);
+    if (e.key === 'Escape') terminar(false, true);
+  };
+  boton.replaceWith(campo);
+  campo.focus();
+}
+function quitar(cuales, mensaje) {
+  const borradas = tareas.map((t, i) => [i, t]).filter(([, t]) => cuales(t));
+  tareas = tareas.filter(t => !cuales(t));
+  guardar();
+  $('#aviso span').textContent = mensaje;
+  $('#aviso').hidden = false;
+  $('#aviso button').onclick = () => {
+    borradas.forEach(([i, t]) => tareas.splice(i, 0, t));
+    $('#aviso').hidden = true;
+    guardar();
+  };
+  clearTimeout(reloj);
+  reloj = setTimeout(() => { $('#aviso').hidden = true; }, 6000);
+}
+
+$('#nueva').onsubmit = e => {
+  e.preventDefault();
+  const texto = $('#texto').value.trim();
+  if (!texto) return;
+  tareas.unshift({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), texto, hecha: false });
+  $('#texto').value = '';
+  if (filtro === 'hechas') filtro = 'todas';
+  guardar();
+};
+$('#filtros').onclick = e => {
+  const b = e.target.closest('[data-filtro]');
+  if (b) { filtro = b.dataset.filtro; pintar(); }
+};
+$('#limpiar').onclick = () => quitar(t => t.hecha, 'Tareas hechas borradas');
+// Si está abierta en otra pestaña, se mantiene al día.
+addEventListener('storage', e => { if (e.key === CLAVE || e.key === null) { tareas = leer(); pintar(); } });
+pintar();
+</script>
+</body>
+</html>
